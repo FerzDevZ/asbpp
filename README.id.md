@@ -1,49 +1,63 @@
 # ASBPP
 
+[English](README.md) | Bahasa Indonesia
+
 Budget streaming per pemain untuk server open.mp dan SA-MP 0.3.7.
 
-Semua pemain memakai client stock 0.3.7 yang sama, jadi server harus menentukan
-berapa banyak yang dikirim ke tiap orang. ASBPP menilai kualitas koneksi dari
-ping, jitter, dan laju paket sync yang benar-benar diterima dari client, lalu
-memilih satu dari empat tingkat budget: radius streaming, laju update object,
-dan laju refresh HUD.
+## Tujuan
 
-```
-ping + jitter + laju sync  ->  skor  ->  tier 0..3  ->  radius / object_hz / hud_hz
-```
+Seluruh pemain memakai client stock 0.3.7 yang sama, sehingga server harus
+menentukan sendiri berapa banyak data yang dikirim ke setiap pemain. ASBPP
+menilai kualitas koneksi pemain berdasarkan ping, jitter, dan laju paket sync
+yang benar-benar diterima, kemudian memilih satu dari empat tingkat budget yang
+mengatur radius streaming, laju pembaruan object, dan laju pembaruan HUD.
 
-Tanpa patch client, tanpa launcher, tanpa 0.3.DL, tanpa TXD kustom. Semua di
-sisi server.
+Seluruh proses berjalan di sisi server. Tidak ada patch client, launcher
+kustom, model 0.3.DL, maupun TXD kustom.
 
 ## Status
 
-| Bagian | Kondisi |
-| --- | --- |
-| Mesin keputusan + konfigurasi | sudah dibangun, 140 unit test hijau |
-| Include Pawn | lengkap, cek `pawncc` belum |
-| Komponen open.mp (`build/ASBPP.so`) | sudah dibangun dengan SDK 1.6.7, entry point lolos uji muat |
-| Plugin SA-MP 0.3.7 | kode lengkap, build SDK belum (M4) |
-| Penegakan di server | baru contoh gamemode (M5) |
-| Validasi 100 bot | belum (M6) |
+| Bagian | Status | Bukti |
+| --- | --- | --- |
+| Mesin keputusan dan konfigurasi | built and tested | `./scripts/test.sh` |
+| Include Pawn | built, kompilasi belum diuji | - |
+| Komponen open.mp | built and load tested | `./scripts/build-openmp.sh` |
+| Plugin SA-MP 0.3.7 | code written, unverified | - |
+| Integrasi di gamemode | not started | - |
+| Validasi 100 bot | not started | - |
 
-## Pasang di open.mp
+Kedua perintah pada kolom bukti dijalankan sebelum commit terakhir dan
+hasilnya sesuai dengan tabel di atas.
+
+## Persyaratan
+
+- open.mp 1.6.x, atau SA-MP 0.3.7 untuk build plugin.
+- Compiler C++17 untuk membangun komponen.
+- Client 0.3.7 jenis apa pun. Fitur ini tidak memerlukan client khusus.
+
+## Pemasangan di open.mp
 
 ```bash
-./scripts/build-openmp.sh          # hasil: build/ASBPP.so
-cp build/ASBPP.so /path/to/server/components/
+./scripts/build-openmp.sh          # menghasilkan build/ASBPP.so
+cp build/ASBPP.so  /path/to/server/components/
 cp examples/asbpp.ini /path/to/server/
 ```
 
-Log server akan menampilkan `[ASBPP] loaded, enabled=1, start_tier=normal`.
+Setelah server dijalankan, log akan memuat baris berikut:
 
-## Pasang di SA-MP 0.3.7
+```
+[ASBPP] loaded, enabled=1, start_tier=normal
+```
 
-Build plugin dengan SDK plugin SA-MP, taruh `ASBPP.so` di `plugins/`, tambahkan
-ke `server.cfg`. Belum diuji build; lihat `docs/PLAN.id.md` M4.
+## Pemasangan di SA-MP 0.3.7
 
-## Cara pakai
+Plugin dibangun menggunakan SDK plugin SA-MP, lalu `ASBPP.so` diletakkan di
+direktori `plugins/` dan didaftarkan pada `server.cfg`. Build ini belum diuji;
+lihat `docs/PLAN.id.md` bagian M4.
 
-Satu baris di gamemode untuk mengirim sampel:
+## Penggunaan
+
+Sampler dijalankan dari callback `OnPlayerUpdate`:
 
 ```pawn
 #include <asbpp>
@@ -55,58 +69,74 @@ public OnPlayerUpdate(playerid)
 }
 ```
 
-Batasi penulisan HUD:
+Pembaruan HUD dibatasi dengan `ASBPP_HUDDue`:
 
 ```pawn
 if (!ASBPP_HUDDue(playerid)) return 0;
 UpdateSpeedo(playerid);
 ```
 
-Batasi jarak object:
+Jarak object disesuaikan dengan budget pemain:
 
 ```pawn
 CreateDynamicObject(model, x, y, z, 0.0, 0.0, 0.0, world, interior,
                     ASBPP_EffectiveDistance(playerid, 300.0));
 ```
 
-Daftar native lengkap: `docs/API.id.md`. Contoh utuh: `examples/gamemode_example.pwn`.
+Daftar native lengkap tersedia di `docs/API.id.md`. Contoh integrasi utuh
+tersedia di `examples/gamemode_example.pwn`.
 
-## Tingkat (tier)
+## Tingkat budget
 
-| Tier | Radius | Object Hz | HUD Hz | Client |
+| Tier | Radius | Object Hz | HUD Hz | Profil client |
 | --- | --- | --- | --- | --- |
-| 0 | 60 m | 8 | 4 | HP, paket hilang banyak |
-| 1 | 100 m | 12 | 6 | HP rata-rata |
+| 0 | 60 m | 8 | 4 | perangkat seluler, banyak paket hilang |
+| 1 | 100 m | 12 | 6 | perangkat seluler, koneksi sedang |
 | 2 | 150 m | 20 | 10 | default |
 | 3 | 250 m | 30 | 20 | PC, ping rendah |
 
-Skor di atas 0.68 selama 3 detik menurunkan satu tier. Skor di bawah 0.35
-selama 10 detik menaikkan satu tier. Maksimal satu perubahan per 5 detik. Semua
-ambang dan laju diatur di `asbpp.ini`.
+Skor di atas 0.68 selama 3 detik menurunkan tier satu langkah. Skor di bawah
+0.35 selama 10 detik menaikkan tier satu langkah. Perubahan dibatasi maksimal
+satu kali per 5 detik. Seluruh ambang dan laju diatur melalui `asbpp.ini`.
 
-## Build dan uji
+## Konfigurasi
+
+`examples/asbpp.ini` memuat seluruh kunci beserta keterangannya. Nilai yang
+tersedia mencakup ambang ping dan jitter, bobot skor, durasi dwell, cooldown,
+serta radius dan laju untuk setiap tier. Berkas yang tidak valid ditolak
+seluruhnya dan nilai sebelumnya tetap dipakai.
+
+## Build dan pengujian
 
 ```bash
-./scripts/test.sh                  # core + 140 test, tanpa dependensi
-./scripts/build-openmp.sh          # komponen, SDK diunduh ke .deps/
+./scripts/test.sh           # core dan 140 pemeriksaan, tanpa dependensi
+./scripts/build-openmp.sh   # komponen; SDK diunduh ke .deps/
 ```
 
-Hasil ukur: 600 ribu sampel (1000 pemain, 600 detik simulasi) dalam 21 ms,
-0.03 us per sampel.
+Hasil eksekusi terakhir:
+
+```
+bench: 600k samples (1000 players x 600 s sim) in 21.1 ms, 0.04 us/sample
+140 checks, 0 failures
+name=ASBPP version=0.1.0 uid=4707178948244537345 supported=1
+```
 
 ## Dokumen
 
-- `docs/DESIGN.id.md` - sinyal, skor, state machine, batas, mode kegagalan
-- `docs/API.id.md` - referensi native
-- `docs/PLAN.id.md` - milestone dan sisa pekerjaan
-- Versi Inggris: `README.md`, `docs/*.md`
+| Dokumen | Isi |
+| --- | --- |
+| `docs/DESIGN.id.md` | alasan desain, sinyal, skor, batas, mode kegagalan |
+| `docs/API.id.md` | referensi native dan contoh pemakaian |
+| `docs/PLAN.id.md` | milestone, sisa pekerjaan, risiko |
+| `README.md` | versi Inggris dari dokumen ini |
 
 ## Batas
 
-ASBPP tidak bisa menaikkan batas engine (2048 TextDraw global, 256 per pemain,
-1000 object). Itu ditentukan client. Yang bisa dilakukan: mencegah server
-membuang jatah tersebut untuk pemain yang tidak mampu merendernya.
+ASBPP tidak dapat menaikkan batas engine, yaitu 2048 TextDraw global, 256
+TextDraw per pemain, dan 1000 object. Batas tersebut ditentukan oleh client.
+Yang dapat dilakukan adalah mencegah server membebani client melebihi
+kemampuannya.
 
 ## Lisensi
 
-MIT, lihat `LICENSE`.
+MIT. Lihat `LICENSE`.

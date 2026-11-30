@@ -1,7 +1,9 @@
 # Pawn API
 
-Same functions on open.mp and SA-MP. Requires `#include <asbpp>` and the
-`ASBPP` component or plugin loaded.
+English | [Bahasa Indonesia](API.id.md)
+
+The functions below have the same name and behaviour on open.mp and SA-MP. They
+require `#include <asbpp>` and a loaded `ASBPP` component or plugin.
 
 ## Tier constants
 
@@ -14,25 +16,25 @@ Same functions on open.mp and SA-MP. Requires `#include <asbpp>` and the
 
 ## Natives
 
-| Native | Returns | Notes |
+| Native | Returns | Description |
 | --- | --- | --- |
-| `ASBPP_OnSyncPacket(playerid, ping_ms)` | bool changed | Call once per `OnPlayerUpdate`. Runs the 1 s window. |
-| `ASBPP_GetTier(playerid)` | int 0..3 | NORMAL for unknown players. |
-| `ASBPP_GetScore(playerid)` | int 0..100 | Last window, fixed point. |
+| `ASBPP_OnSyncPacket(playerid, ping_ms)` | bool changed | Called once per `OnPlayerUpdate`. Runs the one-second window. |
+| `ASBPP_GetTier(playerid)` | int 0..3 | Returns NORMAL for unknown players. |
+| `ASBPP_GetScore(playerid)` | int 0..100 | Score of the last window, fixed point. |
 | `ASBPP_GetStreamRadius(playerid)` | Float | Budget radius in metres. |
-| `ASBPP_GetHUDHz(playerid)` | int | Target HUD refresh. |
+| `ASBPP_GetHUDHz(playerid)` | int | Target HUD refresh rate. |
 | `ASBPP_HUDDue(playerid)` | bool | True at most `GetHUDHz()` times per second. |
 | `ASBPP_SetTier(playerid, tier)` | bool changed | Manual override. |
-| `ASBPP_GetStats(playerid, &ping, &jitter, &score, &tier)` | bool | Raw values. |
-| `ASBPP_ReloadConfig(path[] = "asbpp.ini")` | bool | Re-read without restart. |
+| `ASBPP_GetStats(playerid, &ping, &jitter, &score, &tier)` | bool | Raw values for diagnostics. |
+| `ASBPP_ReloadConfig(path[] = "asbpp.ini")` | bool | Re-reads the file without a restart. |
 | `ASBPP_GetVersion()` | int | `major*10000 + minor*100 + patch`. |
 
 ## Stocks
 
 ```pawn
-bool:ASBPP_IsThrottled(playerid);                    // tier <= LOW
-Float:ASBPP_EffectiveDistance(playerid, Float:base); // min(base, radius)
-bool:ASBPP_HUDReady(playerid);                       // alias of ASBPP_HUDDue
+bool:ASBPP_IsThrottled(playerid);                     // tier <= LOW
+Float:ASBPP_EffectiveDistance(playerid, Float:base);  // min(base, radius)
+bool:ASBPP_HUDReady(playerid);                        // alias of ASBPP_HUDDue
 ```
 
 ## Integration
@@ -57,10 +59,11 @@ CreateDynamicObject(model, x, y, z, rx, ry, rz, world, interior,
                     ASBPP_EffectiveDistance(playerid, 300.0));
 ```
 
-If the streamer only accepts one global distance, feed the budget into whatever
-per-player distance it does support. ASBPP does not create objects.
+When the streamer accepts only one global distance, the budget has to be passed
+into whatever per-player distance that streamer supports. ASBPP does not create
+objects itself.
 
-## Debug command
+## Diagnostics command
 
 ```pawn
 CMD:asbpp(playerid, params[])
@@ -78,8 +81,8 @@ CMD:asbpp(playerid, params[])
 
 ## Guarantees
 
-- At most one tier change per player per 5 s, one step at a time.
-- One bad second never changes a tier (3 s dwell, 1.5 s smoothing).
-- Recovery needs at least 10 s of sustained health.
-- Unknown or disconnected players report NORMAL, 150 m, 10 Hz. Never 0.
+- At most one tier change per player per 5 seconds, one step at a time.
+- A single bad second does not change the tier (3 s dwell, 1.5 s smoothing).
+- Recovery requires at least 10 seconds of sustained health.
+- Unknown or disconnected players report NORMAL, 150 m and 10 Hz, never zero.
 - Chat, dialogs, commands, damage and movement are not affected.
