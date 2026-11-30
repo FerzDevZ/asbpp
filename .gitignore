@@ -1,0 +1,13 @@
+build/
+cmake-build-*/
+*.o
+*.obj
+*.so
+*.dll
+*.exe
+*.amx
+*.log
+.DS_Store
+.idea/
+.vscode/
+compile_commands.json
