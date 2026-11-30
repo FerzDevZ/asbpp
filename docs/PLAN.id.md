@@ -2,43 +2,43 @@
 
 [English](PLAN.md) | Bahasa Indonesia
 
+Milestone dinyatakan selesai setelah kriteria keluarnya terbukti, bukan setelah
+kodenya tersedia.
+
 ## Status
 
 | Milestone | Status | Kriteria keluar |
 | --- | --- | --- |
 | M0 Repositori, API core, CI | built and tested | `scripts/test.sh` lulus |
-| M1 Mesin keputusan | built and tested | 140 pemeriksaan lulus; 0.04 us per sampel |
-| M2 Include Pawn dan konfigurasi | built, kompilasi belum diuji | include terkompilasi dengan `pawncc` |
-| M3 Komponen open.mp | built and load tested | library termuat; entry point mengembalikan identitasnya |
-| M4 Plugin SA-MP | code written, unverified | plugin terbangun dan termuat pada 0.3.7 |
-| M5 Integrasi gamemode | not started | radius dan gate HUD terpasang pada sebuah gamemode |
+| M1 Mesin keputusan | built and tested | 169 pemeriksaan lulus |
+| M2 Include Pawn dan konfigurasi | built and tested | `scripts/pawn-check.sh` mengompilasi tiga mode |
+| M3 Komponen open.mp | built and load tested | library termuat dan mengembalikan identitasnya |
+| M3b Komponen open.mp i386 | built, belum dijalankan | `build-openmp.sh --32` lulus di CI |
+| M4 Plugin SA-MP i386 | built, belum dimuat | `build-samp.sh` lulus di CI |
+| M5 Integrasi gamemode | not started | radius dan gate HUD terpasang dan terukur |
 | M6 Validasi beban | not started | 100 bot selama 60 menit tanpa flapping |
 
-Milestone dinyatakan selesai setelah kriteria keluarnya terbukti, bukan setelah
-kodenya tersedia.
-
-## M1 Mesin keputusan (selesai)
+## M1 Mesin keputusan
 
 - [x] Smoothing EWMA berbasis waktu
-- [x] Skor ternormalisasi dengan `client_penalty`
+- [x] Skor atas ping, jitter, laju sync, dan packet loss, dengan redistribusi
+      bobot saat loss tidak tersedia
 - [x] Ambang masuk dan keluar dengan dead band
-- [x] Dwell 3 detik untuk penurunan dan 10 detik untuk kenaikan, cooldown 5 detik
-- [x] Satu tier per perubahan, tidak ada pekerjaan pada batas bawah maupun atas
-- [x] Pacing HUD dengan re-anchor grid
-- [x] Test: kondisi sehat, overload, lonjakan tunggal, dead band, cooldown,
-      pemulihan, laju HUD, lifecycle, tier paksa, default konfigurasi, penolakan
-      konfigurasi
-- [x] Benchmark mikro pada binary test
-
-Terbuka: pemutaran ulang rekaman ping dan sync dari produksi untuk kalibrasi
-ambang.
+- [x] Dwell 3 detik turun, 10 detik naik, cooldown 5 detik
+- [x] Warm-up 5 detik dan 5 sampel
+- [x] Batas 6 perubahan per menit
+- [x] Pacing HUD per kelas dengan re-anchor grid
+- [x] Test: sehat, overload, lonjakan, dead band, cooldown, batas laju, pemulihan,
+      pengaruh loss, kelas HUD, isolasi pemain, reset saat reconnect, hitung tier,
+      tier paksa, kelas klien, default konfigurasi, penolakan konfigurasi
+- [ ] Putar ulang trace produksi untuk kalibrasi ambang
 
 ## M2 Permukaan Pawn
 
-- [x] `pawn/asbpp.inc` dengan 10 native dan 3 stock
-- [x] `examples/asbpp.ini` dengan seluruh kunci terdokumentasi
-- [x] `examples/gamemode_example.pwn`
-- [ ] Kompilasi contoh dengan `pawncc` di CI
+- [x] `pawn/asbpp.inc` dengan 17 native, 5 stock, dan 3 mode kompilasi
+- [x] `examples/asbpp.ini` mendokumentasikan semua kunci
+- [x] `examples/gamemode_example.pwn` dengan streamer, callback tier, dan kelas HUD
+- [x] `tests/pawn/compile_harness.pwn` dikompilasi oleh `scripts/pawn-check.sh`
 
 ## M3 Komponen open.mp
 
@@ -46,32 +46,34 @@ ambang.
       `-Wall -Wextra`
 - [x] `ComponentEntryPoint` diekspor; `tests/load_component.cpp` memuat library
       dan membaca nama, versi, serta UID melalui ABI SDK
-- [x] `IPlayer::getPing()` sebagai sumber ping utama
-- [x] State ditambahkan saat connect, dihapus saat disconnect
-- [x] `ASBPP_ReloadConfig` membaca ulang `asbpp.ini`
-- [ ] Ganti UID sementara `0x4153425050500001` dengan UID yang diterbitkan di
+- [x] `IPlayer::getPing()` dan statistik jaringan untuk loss
+- [x] State dihapus saat disconnect
+- [x] Log populasi berkala
+- [x] Build i386 dengan `--32`
+- [ ] Ganti UID sementara `0x4153425050500001` dengan UID dari
       `https://open.mp/uid`
-- [ ] Pastikan pada server berjalan bahwa 10 native ter-resolve di dalam script
+- [ ] Pastikan pada server i386 berjalan bahwa 17 native ter-resolve
 - [ ] Pastikan dua client dengan profil link berbeda mencapai tier berbeda
 
 ## M4 Plugin SA-MP
 
-- [ ] Build terhadap SDK plugin SA-MP
-- [ ] Pastikan konvensi `params[]` dan nilai kembali pada server berjalan
-- [ ] Hapus state setelah 60 detik tanpa paket
-- [ ] Samakan perilaku tier dengan M3 untuk client yang identik
-- [ ] Terbitkan sebagai `ASBPP.so` dan `ASBPP.dll` untuk `plugins/`
+- [x] Terbangun sebagai shared object i386 terhadap SDK plugin
+- [x] State dihapus setelah 60 detik tanpa paket
+- [ ] Muat di server 0.3.7 dan pastikan konvensi `params[]`
+- [ ] Samakan perilaku tier dengan M3 untuk client identik
+- [ ] Terbitkan `ASBPP.so` dan `ASBPP.dll` untuk `plugins/`
 
 ## M5 Integrasi gamemode
 
-- [ ] Clamp per object untuk streamer Incognito sebagai referensi
-- [ ] Gate timer HUD pada gamemode contoh
-- [ ] Pengukuran: client yang dibatasi menerima object dan penulisan TextDraw
-      lebih sedikit per detik, sedangkan client sehat tidak berubah
+- [ ] Terapkan budget melalui `Streamer_SetRadiusMultiplier` saat tier berubah
+- [ ] Gate HUD tiga kelas pada gamemode contoh
+- [ ] Ukur: client yang dibatasi menerima object dan penulisan TextDraw lebih
+      sedikit per detik, client sehat tidak berubah
+- [ ] Pastikan perubahan tier bertahan setelah streamer membangun ulang chunk
 
 ## M6 Validasi beban
 
-- [ ] 100 bot pada tiga profil link (bagus, seluler, buruk)
+- [ ] 100 bot pada tiga profil link
 - [ ] 60 menit: tanpa flapping, memori stabil, delta CPU di bawah 2 % pada 100 pemain
 - [ ] Perubahan tier diagregasi menjadi histogram pada `log_level=1`
 
@@ -79,13 +81,14 @@ ambang.
 
 | Risiko | Dampak | Mitigasi |
 | --- | --- | --- |
-| Sebagian build client melaporkan sync secara tidak konsisten | `sync_hz` menjadi derau | Bobot ternormalisasi; ping dan jitter tetap menentukan |
-| Script mengabaikan budget | Tidak ada efek yang terlihat | M5 menyertakan integrasi yang berjalan, bukan hanya API |
-| Penurunan tier dianggap lag | Pemain menilai tidak adil | Hanya radius dan refresh yang berubah; dwell dan cooldown membatasi frekuensi |
+| Sebagian build client melaporkan sync tidak konsisten | `sync_hz` menjadi derau | Bobot ternormalisasi; ping, jitter, dan loss tetap menentukan |
+| `base_radius_m` berbeda dari radius streamer sebenarnya | Multiplier menghasilkan jarak yang salah | Didokumentasikan sebagai nilai wajib; M5 memverifikasi di server |
+| Script mengabaikan budget | Tidak ada efek terlihat | M5 menyertakan integrasi yang berjalan, bukan hanya API |
+| Penurunan tier dianggap lag | Pemain menilai tidak adil | Hanya radius dan refresh yang berubah; dwell dan batas laju membatasi frekuensi |
 | Kedua adapter menyimpang | Perilaku berbeda per server | Kebijakan hanya berada di core |
 
 ## Versi
 
-- `0.1.x`: core dan kedua adapter, tanpa integrasi
-- `0.2.x`: contoh integrasi, diagnostik, reload
+- `0.1.x`: core dan komponen 64-bit, tanpa integrasi
+- `0.2.x`: packet loss, kelas HUD, adapter streamer, mode opsional, build i386
 - `1.0.0`: default terkalibrasi dengan bukti 100 bot

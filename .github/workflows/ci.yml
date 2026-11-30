@@ -33,10 +33,40 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-  component:
-    name: open.mp component
+  component-64:
+    name: open.mp component (x86_64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build and load-test against the open.mp SDK
         run: ./scripts/build-openmp.sh
+
+  component-32:
+    name: open.mp component (i386, as deployed)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
+      - name: Build 32-bit
+        run: ./scripts/build-openmp.sh --32
+      - name: Verify architecture
+        run: file build/ASBPP.so
+
+  samp-plugin:
+    name: SA-MP plugin (i386)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
+      - name: Build
+        run: ./scripts/build-samp.sh
+
+  pawn:
+    name: Pawn include (pawncc 3.10.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile all three include modes
+        run: ./scripts/pawn-check.sh

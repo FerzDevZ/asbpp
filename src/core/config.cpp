@@ -1,6 +1,5 @@
 #include "asbpp/config.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <sstream>
@@ -48,10 +47,10 @@ const char* kTierKeys[kTierCount] = {"minimal", "low", "normal", "high"};
 
 Config DefaultConfig() {
   Config c;
-  c.profiles[0] = Profile{60.0f, 8, 4};
-  c.profiles[1] = Profile{100.0f, 12, 6};
-  c.profiles[2] = Profile{150.0f, 20, 10};
-  c.profiles[3] = Profile{250.0f, 30, 20};
+  c.profiles[0] = Profile{60.0f, 4};
+  c.profiles[1] = Profile{100.0f, 6};
+  c.profiles[2] = Profile{150.0f, 10};
+  c.profiles[3] = Profile{250.0f, 20};
   return c;
 }
 
@@ -95,6 +94,7 @@ ParseResult ParseConfig(const std::string& text) {
     double d = 0.0;
     long i = 0;
     bool b = false;
+    Policy& p = r.config.policy;
 
     if (path == "asbpp.enabled") {
       if (!ParseBool(val, &b)) { fail("is not a boolean"); continue; }
@@ -102,48 +102,75 @@ ParseResult ParseConfig(const std::string& text) {
     } else if (path == "asbpp.log_level") {
       if (!ParseInt(val, &i)) { fail("is not an integer"); continue; }
       r.config.log_level = static_cast<int>(i);
-    } else if (path == "asbpp.hud_tau") {
-      if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.hud_tau_s = d;
+    } else if (path == "asbpp.stats_log_s") {
+      if (!ParseInt(val, &i) || i < 0) { fail("must be zero or a positive integer"); continue; }
+      r.config.stats_log_s = static_cast<int>(i);
     } else if (path == "asbpp.start_tier") {
       int idx = -1;
       for (int k = 0; k < kTierCount; ++k)
         if (val == kTierKeys[k]) idx = k;
       if (idx < 0) { fail("must be minimal|low|normal|high"); continue; }
       r.config.start_tier = FromInt(idx);
+    } else if (path == "streamer.base_radius_m") {
+      if (!ParseDouble(val, &d) || d <= 0.0) { fail("must be a positive number"); continue; }
+      r.config.streamer_base_radius_m = d;
     } else if (path == "policy.ping_low_ms") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.ping_low_ms = d;
+      p.ping_low_ms = d;
     } else if (path == "policy.ping_high_ms") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.ping_high_ms = d;
+      p.ping_high_ms = d;
     } else if (path == "policy.jitter_high_ms") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.jitter_high_ms = d;
+      p.jitter_high_ms = d;
+    } else if (path == "policy.loss_high_pct") {
+      if (!ParseDouble(val, &d) || d <= 0.0) { fail("must be a positive number"); continue; }
+      p.loss_high_pct = d;
     } else if (path == "policy.reference_sync_hz") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.reference_sync_hz = d;
+      p.reference_sync_hz = d;
+    } else if (path == "policy.w_ping") {
+      if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
+      p.w_ping = d;
+    } else if (path == "policy.w_jitter") {
+      if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
+      p.w_jitter = d;
+    } else if (path == "policy.w_sync") {
+      if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
+      p.w_sync = d;
+    } else if (path == "policy.w_loss") {
+      if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
+      p.w_loss = d;
     } else if (path == "policy.enter_overload") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.enter_overload = d;
+      p.enter_overload = d;
     } else if (path == "policy.exit_overload") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.exit_overload = d;
+      p.exit_overload = d;
     } else if (path == "policy.degrade_dwell_s") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.degrade_dwell_s = d;
+      p.degrade_dwell_s = d;
     } else if (path == "policy.recover_dwell_s") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.recover_dwell_s = d;
+      p.recover_dwell_s = d;
     } else if (path == "policy.min_change_interval_s") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.min_change_interval_s = d;
+      p.min_change_interval_s = d;
     } else if (path == "policy.smoothing_tau_s") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.smoothing_tau_s = d;
+      p.smoothing_tau_s = d;
+    } else if (path == "policy.warmup_s") {
+      if (!ParseDouble(val, &d) || d < 0.0) { fail("must be zero or positive"); continue; }
+      p.warmup_s = d;
+    } else if (path == "policy.warmup_samples") {
+      if (!ParseInt(val, &i) || i < 0) { fail("must be zero or positive"); continue; }
+      p.warmup_samples = static_cast<int>(i);
+    } else if (path == "policy.max_changes_per_minute") {
+      if (!ParseInt(val, &i) || i < 0) { fail("must be zero or positive"); continue; }
+      p.max_changes_per_minute = static_cast<int>(i);
     } else if (path == "policy.client_penalty") {
       if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-      r.config.policy.client_penalty = d;
+      p.client_penalty = d;
     } else {
       bool tier_key = false;
       for (int k = 0; k < kTierCount && !tier_key; ++k) {
@@ -151,16 +178,15 @@ ParseResult ParseConfig(const std::string& text) {
         if (path.compare(0, prefix.size(), prefix) != 0) continue;
         tier_key = true;
         const std::string field = path.substr(prefix.size());
-        Profile& p = r.config.profiles[k];
+        Profile& profile = r.config.profiles[k];
         if (field == "radius") {
           if (!ParseDouble(val, &d)) { fail("is not a number"); continue; }
-          p.stream_radius_m = static_cast<float>(d);
-        } else if (field == "object_hz") {
-          if (!ParseInt(val, &i) || i < 1) { fail("is not a positive integer"); continue; }
-          p.object_hz = static_cast<std::uint32_t>(i);
+          profile.stream_radius_m = static_cast<float>(d);
         } else if (field == "hud_hz") {
-          if (!ParseInt(val, &i) || i < 1) { fail("is not a positive integer"); continue; }
-          p.hud_hz = static_cast<std::uint32_t>(i);
+          if (!ParseInt(val, &i) || i < 0) { fail("must be zero or positive"); continue; }
+          profile.hud_hz = static_cast<std::uint32_t>(i);
+        } else if (field == "object_hz") {
+          fail("is not supported: the streamer exposes a radius multiplier, not an update rate");
         } else {
           fail("is an unknown tier field");
         }
@@ -169,7 +195,6 @@ ParseResult ParseConfig(const std::string& text) {
     }
   }
 
-  // Sanity: a policy that cannot possibly fire is a config bug, not a runtime one.
   Policy& p = r.config.policy;
   if (p.ping_high_ms <= p.ping_low_ms)
     r.errors.push_back("policy.ping_high_ms must be greater than policy.ping_low_ms");
@@ -177,6 +202,8 @@ ParseResult ParseConfig(const std::string& text) {
     r.errors.push_back("policy.exit_overload must be lower than policy.enter_overload");
   if (p.reference_sync_hz <= 0.0)
     r.errors.push_back("policy.reference_sync_hz must be positive");
+  if (p.w_ping + p.w_jitter + p.w_sync + p.w_loss <= 0.0)
+    r.errors.push_back("at least one score weight must be positive");
   for (int k = 0; k < kTierCount; ++k) {
     if (r.config.profiles[k].stream_radius_m <= 0.0f)
       r.errors.push_back(std::string("tier.") + kTierKeys[k] + ".radius must be positive");

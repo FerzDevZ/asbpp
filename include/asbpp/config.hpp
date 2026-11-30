@@ -1,4 +1,4 @@
-// ASBPP - configuration model and a dependency-free INI reader.
+// Configuration model and a dependency-free INI reader.
 #pragma once
 
 #include <string>
@@ -12,9 +12,11 @@ struct Config {
   Policy policy;
   Profile profiles[kTierCount];
   Tier start_tier = Tier::Normal;
-  double hud_tau_s = 1.0;
+  double hud_tau_s = 1.0;          // reserved, pacing is fixed per class
+  double streamer_base_radius_m = 300.0;  // radius the streamer uses globally
   bool enabled = true;
-  int log_level = 1;  // 0 quiet, 1 changes, 2 every sample
+  int log_level = 1;  // 0 quiet, 1 tier changes, 2 every window
+  int stats_log_s = 30;  // periodic summary, 0 disables it
 };
 
 struct ParseResult {
@@ -23,10 +25,9 @@ struct ParseResult {
   bool ok() const { return errors.empty(); }
 };
 
-// Parses an INI file body. Unknown keys are reported as errors so typos are loud.
+// Unknown keys are errors: a typo must not silently keep a default.
 ParseResult ParseConfig(const std::string& text);
 
-// Defaults used when a key or the whole file is absent.
 Config DefaultConfig();
 
 }  // namespace asbpp
