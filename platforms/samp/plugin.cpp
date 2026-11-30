@@ -1,13 +1,6 @@
-// ASBPP - legacy SA-MP 0.3.7 plugin adapter.
-//
-// Status: adapter skeleton, not build-verified in CI (needs the SA-MP plugin
-// SDK headers, see CMakeLists.txt). The core engine it drives is identical to
-// the open.mp build and is unit-tested on its own.
-//
-// SA-MP plugins cannot read packets without hanging off RakNet, so this adapter
-// deliberately owns no hooks: the Pawn include feeds one sample per client sync
-// packet and the plugin does the per-second bookkeeping. That keeps it working
-// on stock 0.3.7 clients and on servers with any other plugin installed.
+// ASBPP legacy SA-MP 0.3.7 plugin.
+// Not yet built against the SA-MP plugin SDK; see docs/PLAN.md (M4).
+// No hooks: the Pawn include feeds one sample per client sync packet.
 
 #include <amx/amx.h>
 #include <plugincommon.h>

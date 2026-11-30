@@ -33,7 +33,14 @@ if(ASBPP_BUILD_OPENMP)
   endif()
   add_library(asbpp_openmp SHARED platforms/openmp/component.cpp)
   target_link_libraries(asbpp_openmp PRIVATE asbpp_core)
-  target_include_directories(asbpp_openmp PRIVATE ${ASBPP_OPENMP_SDK})
+  target_include_directories(asbpp_openmp PRIVATE ${ASBPP_OPENMP_SDK}/include)
+  # SDK dependencies; missing dirs are ignored so a partial checkout still fails loudly on include.
+  foreach(dep lib/glm lib/robin-hood-hashing/src/include lib/span-lite/include
+              lib/string-view-lite/include)
+    if(EXISTS ${ASBPP_OPENMP_SDK}/${dep})
+      target_include_directories(asbpp_openmp SYSTEM PRIVATE ${ASBPP_OPENMP_SDK}/${dep})
+    endif()
+  endforeach()
   set_target_properties(asbpp_openmp PROPERTIES
     PREFIX ""
     OUTPUT_NAME "ASBPP"

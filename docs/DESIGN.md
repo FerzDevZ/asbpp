@@ -1,165 +1,145 @@
-# ASBPP — Adaptive Streaming Budget Per Player
+# Design
 
-Server-side plugin/component for open.mp and legacy SA-MP 0.3.7 servers that
-gives **each player their own streaming budget**, derived from how well that
-player's connection is actually holding up.
+## Problem
 
-It works with **stock 0.3.7 clients** — no client patch, no custom launcher, no
-0.3.DL, no custom TXD. That is the whole point: every player gets the same
-binary, and the server decides how much to send them.
+open.mp and SA-MP send every player the same entity stream and the same RPC
+rate. A phone on a congested link and a PC on fibre get identical load. The
+server keeps sending objects the weak client cannot render, and the client
+drops sync packets.
+
+Global stream distance punishes good clients. Adding objects punishes weak ones.
+The budget has to be per player and must change while the player is online.
 
 ```
-                 ┌──────────────────────────────────────────┐
-  CLIENT         │  stock SA-MP 0.3.7 (PC launcher/Android)  │
-  (unchanged)    └───────────────┬──────────────────────────┘
-                                 │  PlayerSync packets (~20/s)
-                                 ▼
-  PAWN  ┌───────────────────────────────────────────────────┐
-        │ OnPlayerUpdate → ASBPP_OnSyncPacket(id, ping)     │
-        │ HUD timer      → if (ASBPP_HUDDue(id)) draw()     │
-        │ objects        → ASBPP_EffectiveDistance(id, d)   │
-        └───────────────────────┬───────────────────────────┘
-                                │ 1 sample / packet
-  CORE  ┌───────────────────────▼───────────────────────────┐
-        │ score = w·ping + w·jitter + w·sync_deficit        │
-        │ hysteresis + dwell + cooldown → tier 0..3         │
-        │ tier → {radius, object_hz, hud_hz}                │
-        └───────────────────────────────────────────────────┘
+CLIENT   stock SA-MP 0.3.7 (PC launcher / Android) - unchanged
+   |        PlayerSync packets (~20/s)
+   v
+PAWN     OnPlayerUpdate -> ASBPP_OnSyncPacket(id, ping)
+         HUD timer      -> if (ASBPP_HUDDue(id)) draw()
+         objects        -> ASBPP_EffectiveDistance(id, distance)
+   |        1 sample per packet
+   v
+CORE     score -> hysteresis -> tier -> {radius, object_hz, hud_hz}
 ```
 
-## The problem
+## Constraints
 
-SA-MP/open.mp send every player the same stream of entities and the same RPC
-rate. A phone on 2 Mbit with 180 ms jitter and a PC on fibre get identical
-load. Result: the weak client drops packets, the server keeps sending,
-everybody sees rubber-banding and HUD flicker, and the server pays CPU for
-objects the client cannot render anyway.
-
-The usual fixes are bad: lower the global stream distance (punishes good
-clients), or add more objects (worsens the weak ones). ASBPP makes the budget
-**per player and dynamic**.
-
-## Constraints that shaped the design
-
-| Constraint | Consequence |
+| Constraint | Effect |
 | --- | --- |
-| Clients are stock 0.3.7 (PC launcher, some Android 0.3.7) | No client mods, no custom RPC, no 0.3.DL, no TXD. Server sends only stock RPCs. |
-| Same script must run on open.mp and SA-MP | Decision logic is portable C++17; two thin adapters. |
-| TextDraw 2048 global / 256 per player is client-side | ASBPP cannot raise it; it paces HUD writes so the cap is not the bottleneck. |
-| Reliable bandwidth metric is unavailable | Only observable signals are used: ping, jitter, observed sync rate. |
-| Must not change gameplay fairness | Radio/voice/chat/commands are never throttled; only volumes (radius, refresh). |
+| Clients are stock 0.3.7 | No client mods, no custom RPCs, no 0.3.DL, no TXD |
+| One script tree for open.mp and SA-MP | Portable C++ core, two thin adapters |
+| 2048/256 TextDraw cap is client-side | Pacing only; the cap cannot be raised |
+| No bandwidth metric | Use ping, jitter and observed sync rate |
+| Gameplay must stay fair | Only volumes are throttled, never speed, damage or chat |
 
 ## Signals
 
-| Signal | Source | Why it is a good proxy |
+| Signal | Source | Meaning |
 | --- | --- | --- |
-| `ping_ms` | `GetPlayerPing` (Pawn) / server-side ping (open.mp) | Rises when the client link or device is congested; cheap to read. |
-| `jitter_ms` | EWMA of \|ping − previous ping\| | A slow-but-stable link is playable; a spiky one is not. Jitter separates them. |
-| `sync_hz` | Packets received per second from this player | Falls when the client cannot keep up: dropped frames, GC pauses, CPU heat. |
-| `client class` | optional config, not detected | Never guess from name/version; allow a flat `client_penalty` if an operator knows a class is weak. |
+| `ping_ms` | server-side ping (open.mp) or `GetPlayerPing` (Pawn) | Link and device congestion |
+| `jitter_ms` | EWMA of ping change | Separates "slow but stable" from "spiky" |
+| `sync_hz` | sync packets received per second | Client falling behind: dropped frames, heat, CPU |
 
-Deliberately **not** used: object ACKs (not exposed by the client), FPS (not
-sent), bandwidth estimates (unreliable). Three signals are enough for a
-4-tier policy; more would be unverifiable.
+Not used: object ACKs (not exposed), FPS (not sent), bandwidth estimates
+(unreliable). Three signals support a four-tier policy; more cannot be verified.
 
 ## Score
 
-All three signals are normalised to `[0,1]`, then combined:
-
 ```
-ping_score   = clamp01((ping − ping_low) / (ping_high − ping_low))
+ping_score   = clamp01((ping - ping_low) / (ping_high - ping_low))
 jitter_score = clamp01(jitter / jitter_high)
-sync_score   = clamp01(1 − sync_hz / reference_sync_hz)     ← reference, NOT tier target
+sync_score   = clamp01(1 - sync_hz / reference_sync_hz)
 
-score = (w_ping·ping_score + w_jitter·jitter_score + w_sync·sync_score) / Σw
+score = (w_ping*ping_score + w_jitter*jitter_score + w_sync*sync_score) / sum(w)
         + client_penalty
 ```
 
-`reference_sync_hz` is fixed (default 20), never the current tier's target.
-Using the tier target would create a feedback loop: lowering the tier lowers
-the target, which lowers the measured deficit, which hides the overload.
+`reference_sync_hz` is fixed at 20, not the current tier's target. Using the
+target would hide the overload: lowering the tier lowers the target, which
+lowers the measured deficit.
 
 ## State machine
 
 ```
-        score ≥ enter (0.68) for 3 s          score ≥ enter for 3 s
- HIGH ──────────────────────────► NORMAL ─────────────────────────► LOW ...
-   ▲                                │  ▲
-   │    score ≤ exit (0.35) for 10 s│  │ score ≤ exit for 10 s
-   └────────────────────────────────┘  └────────────────────────────
-                    (one tier per change, ≥5 s apart)
+score >= 0.68 for 3 s      score >= 0.68 for 3 s
+HIGH -----------------> NORMAL -----------------> LOW
+  ^                       |  ^
+  | score <= 0.35 for 10 s|  | score <= 0.35 for 10 s
+  +-----------------------+  +------------------
+              one step per change, at least 5 s apart
 ```
 
-Rules, all covered by unit tests:
-
-1. **One tier per change.** Never jumps from HIGH to MINIMAL.
-2. **Dead band** (`0.35 < score < 0.68`): no change; dwell timers reset. A player
-   sitting in the middle is not pushed back and forth.
-3. **Asymmetric dwell.** Degrade after 3 s, recover after 10 s. Bad news is
-   cheap to believe; good news must be proven.
-4. **Cooldown.** At most one change per 5 s per player.
-5. **Smoothing.** EWMA with τ = 1.5 s, so one 900 ms spike cannot demote anyone.
-6. **Floor/ceiling.** Already at 0 or 3 → no-op, no busy loop.
-7. **First window baselines only** and does not consume the cooldown.
+| Rule | Reason |
+| --- | --- |
+| One tier per change | No HIGH to MINIMAL jumps |
+| Dead band 0.35..0.68 | Stops flapping between two tiers |
+| Degrade 3 s, recover 10 s | A bad second is believable; a good second is not |
+| Cooldown 5 s | One change applies before the next is judged |
+| EWMA tau 1.5 s | A single 900 ms spike cannot demote a player |
+| Floor/ceiling no-op | No repeated work at tier 0 or 3 |
+| First window baselines | Startup is not a measurement |
 
 ## Tiers
 
-| Tier | Stream radius | Object updates | HUD refresh | Intended client |
-| --- | --- | --- | --- | --- |
-| 0 MINIMAL | 60 m | 8 Hz | 4 Hz | phone on bad 3G/4G, heavy packet loss |
-| 1 LOW | 100 m | 12 Hz | 6 Hz | phone on average mobile |
-| 2 NORMAL | 150 m | 20 Hz | 10 Hz | default (PC or good phone) |
-| 3 HIGH | 250 m | 30 Hz | 20 Hz | PC, stable low ping |
+| Tier | Radius | Object Hz | HUD Hz |
+| --- | --- | --- | --- |
+| 0 MINIMAL | 60 m | 8 | 4 |
+| 1 LOW | 100 m | 12 | 6 |
+| 2 NORMAL | 150 m | 20 | 10 |
+| 3 HIGH | 250 m | 30 | 20 |
 
-All values live in `asbpp.ini`; the table above is only the default.
+Defaults only; every value is read from `asbpp.ini`.
 
-## What the script does with a tier
+## What the script does with the result
 
-- **Objects:** `ASBPP_EffectiveDistance(playerid, base)` — clamp each dynamic
-  object's distance to the player's budget. Large filler objects drop out
-  first; gameplay-relevant ones are usually already inside 60 m.
-- **HUD:** gate every TextDraw write behind `ASBPP_HUDDue(playerid)`. This is
-  the single biggest win on phones: HUD redraws cost the client more than
-  objects do, and they are pure server RPC spam.
-- **Nothing else.** Chat, dialogs, commands, damage and movement are never
-  throttled — throttling those is a gameplay change, not a streaming budget.
+- Objects: `ASBPP_EffectiveDistance(playerid, base)` clamps the distance of each
+  dynamic object to the player's budget.
+- HUD: `ASBPP_HUDDue(playerid)` returns true at most `hud_hz` times per second.
+  Wrap every TextDraw write in it.
+- Nothing else. Chat, dialogs, commands, damage and movement are never
+  throttled.
 
-## Sampling per platform
+## Platform adapters
 
 | | open.mp component | SA-MP plugin |
 | --- | --- | --- |
 | Player id | `IPlayer::getID()` | native parameter |
-| Ping | server-side (TODO: verify exact SDK accessor) | `GetPlayerPing` passed by the include |
+| Ping | `IPlayer::getPing()` | `GetPlayerPing` from the include |
 | Sync rate | packet counter in `FeedPacket` | packet counter in `n_OnSyncPacket` |
-| Clock | `steady_clock` in the component | `steady_clock` in the plugin |
-| Lifecycle | `PlayerEventHandler` connect/disconnect | `ASBPP_OnSyncPacket` lazily creates state |
+| State lifetime | connect/disconnect events | created on first packet |
+| Natives | `SCRIPT_API` + `pawn_natives::AmxLoad` | `amx_Register` |
 
-Neither adapter hooks anything: no RakNet, no `amx_Register` interception, no
-timer per player. State is created on first packet and dropped on disconnect
-(component) or on `ASBPP_OnSyncPacket` after a long gap (plugin, planned).
+No hooks: no RakNet, no `amx_Register` interception, no timer per player. This
+keeps the plugin compatible with other plugins and with every stock client
+version. The cost is one required line in `OnPlayerUpdate`.
 
-## Non-goals
-
-- Raising engine limits (2048 TextDraws, 1000 objects) — impossible server-side.
-- Client-side anti-cheat or launcher attestation — clients are stock, nothing
-  can be installed on them.
-- Replacing the streamer. ASBPP gives a budget; the streamer still decides what
-  to stream. A native C++ streamer that consumes the budget directly is a
-  separate project.
-- Voice, custom models, custom HUD art — all need client modification.
-
-## Testing
-
-`src/core` has no SDK, no clock and no I/O, so every rule above is a
-deterministic unit test (`tests/main.cpp`, 140 checks). The adapters are thin
-and get a manual in-server checklist per milestone (`docs/PLAN.md`).
+State is kept in a `std::unordered_map` keyed by player id. A player extension
+would be marginally cheaper but adds a UID and a lifecycle surface for no
+measurable gain at 1000 players.
 
 ## Failure modes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Everyone drops to MINIMAL after a tick hiccup | `sync_hz` measured over a window shorter than 1 s | keep 1 s windows; adapter extrapolates only within a window |
-| Tier oscillates every few seconds | dwell/cooldown set to 0 in config | validation rejects `exit ≥ enter`; keep defaults |
-| HUD never updates | `ASBPP_HUDDue` called once per second but `hud_hz` is 10 | call it from the frame timer, not a 1 s timer |
-| Objects pop but radius unchanged | script clamps distance but streamer keeps its own radius | feed `ASBPP_EffectiveDistance` into the streamer's per-object distance |
-| Plugin not loaded → error 19 | natives unresolved | install `ASBPP.so`/`ASBPP.dll` in `plugins/` and add to config |
+| Everyone drops to MINIMAL after a tick hiccup | Sync rate measured over a window shorter than 1 s | Keep 1 s windows; the adapter only extrapolates inside a window |
+| Tier changes every few seconds | Dwell or cooldown set to 0 | Config validation rejects `exit >= enter` |
+| HUD updates once per second | `ASBPP_HUDDue` called from a 1 s timer while `hud_hz` is 10 | Call it from the frame timer |
+| Objects still pop at the old radius | Streamer keeps its own global distance | Feed `ASBPP_EffectiveDistance` into the streamer |
+| Pawn error 19 on start | Native not found | Install `ASBPP.so` in `components/` (open.mp) or `plugins/` (SA-MP) |
+
+## Non-goals
+
+- Raising engine limits. 2048 global / 256 per-player TextDraws and 1000 objects
+  are client limits.
+- Client-side anti-cheat or launcher attestation. Clients are stock.
+- Replacing the streamer. ASBPP supplies a budget; a native C++ streamer that
+  consumes it directly is a separate project.
+- Voice, custom models, custom HUD art.
+
+## Verification
+
+- `src/core` has no SDK, clock or I/O: 140 deterministic checks in `tests/main.cpp`.
+- Component: builds against open.mp-sdk 08cc69a with `-Wall -Wextra`, and
+  `tests/load_component.cpp` dlopens the .so, calls `ComponentEntryPoint` and
+  reads name/version/UID the same way the server does.
+- Plugin and in-server behaviour: manual checklist per milestone in `PLAN.md`.

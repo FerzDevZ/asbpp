@@ -66,7 +66,7 @@ void TestHealthyClientReachesHighAndStays() {
   auto tiers = Run(b, 60.0, 1.0, 40.0, 20.0);
   CHECK(tiers.front() == Tier::Normal);
   CHECK(tiers.back() == Tier::High);
-  // Recovery is deliberately slow: not before the 10 s dwell.
+  // Recovery waits for the full 10 s dwell.
   CHECK(tiers[9] == Tier::Normal || tiers[10] == Tier::Normal);
   CHECK(b.score() < 0.2);
 }

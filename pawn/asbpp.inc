@@ -1,18 +1,8 @@
-/*  ASBPP - Adaptive Streaming Budget Per Player (Pawn include)
+/*  ASBPP - per-player streaming budget (Pawn include).
  *
- *  Works with the open.mp component and the legacy SA-MP 0.3.7 plugin; the
- *  script-facing API is identical on both.
- *
- *  One integration line is required:
- *
- *      public OnPlayerUpdate(playerid)
- *      {
- *          ASBPP_OnSyncPacket(playerid, GetPlayerPing(playerid));
- *          return 1;
- *      }
- *
- *  That call is what feeds the sampler. It costs a couple of instructions and
- *  does the per-second bookkeeping inside the native, so it never allocates.
+ *  Same API on the open.mp component and the SA-MP plugin.
+ *  Required: call ASBPP_OnSyncPacket once per OnPlayerUpdate (see examples/).
+ *  Gate every TextDraw write behind ASBPP_HUDDue.
  */
 
 #if defined _asbpp_included

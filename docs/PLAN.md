@@ -1,102 +1,92 @@
-# ASBPP — implementation plan
+# Plan
 
-Scope: one repository, two adapters, one shared decision engine.
-Definition of done for every milestone: build green, tests green, and the
-acceptance criteria below demonstrated on a running server.
+One repository, one engine, two adapters. A milestone is done only when its
+exit criterion is demonstrated, not when the code is written.
 
-## Status board
+## Status
 
 | # | Milestone | State | Exit criterion |
 | --- | --- | --- | --- |
-| M0 | Repo, docs, core API, CI | **done** | `scripts/test.sh` green; docs match code |
-| M1 | Decision engine | **done** | 140 unit checks green; <1 µs/sample/player |
-| M2 | Pawn include + config | **done** | include compiles with `pawncc`, `asbpp.ini` parsed by tests |
-| M3 | open.mp adapter built against SDK 1.6.x | next | component loads, `/rcon` natives resolve, no warnings |
-| M4 | VS-compat pass: legacy SA-MP plugin | planned | plugin loads on 0.3.7, natives resolve, no crash on disconnect |
-| M5 | In-game enforcement layer | planned | radius + HUD gating wired to streamer in a test gamemode |
-| M6 | Load validation | planned | 100 bot clients, 60 min, no tier flapping, CPU delta < 2 % |
+| M0 | Repo, core API, docs, CI | done | `scripts/test.sh` green |
+| M1 | Decision engine | done | 140 checks green, 0.03 us/sample |
+| M2 | Pawn include and config | done | include complete, `asbpp.ini` parsed by tests |
+| M3 | open.mp component | build done | .so loads, entry point returns identity |
+| M4 | SA-MP plugin | code written | plugin builds and loads on 0.3.7 |
+| M5 | Enforcement example | partial | radius and HUD gate wired in a gamemode |
+| M6 | Load validation | not started | 100 bots, 60 min, no flapping |
 
-## M0 — repository and contract (done)
+## M1 - engine (done)
 
-- [x] `include/asbpp/core.hpp` — public engine API, no SDK types
-- [x] `docs/DESIGN.md` — signals, score, state machine, non-goals
-- [x] `docs/API.md` — native reference
-- [x] `scripts/test.sh` — one-command build + test without CMake
-- [x] `.github/workflows/ci.yml` — g++ build + tests on push
+- [x] Time-aware EWMA
+- [x] Score with normalised weights and `client_penalty`
+- [x] Enter/exit thresholds, dead band
+- [x] Dwell 3 s down, 10 s up, cooldown 5 s
+- [x] One tier per change, floor and ceiling no-ops
+- [x] HUD pacing with grid re-anchoring
+- [x] Tests: healthy, overloaded, spike, dead band, cooldown, recovery, HUD rate,
+      lifecycle, force tier, config defaults, config rejection
+- [x] Micro-benchmark in the test binary
 
-## M1 — decision engine (done)
+Open: replay a recorded production ping/sync trace to calibrate thresholds.
 
-- [x] EWMA smoothing, time-aware (`tau`)
-- [x] Score with normalised weights, `client_penalty`
-- [x] Hysteresis: enter/exit thresholds, dead band
-- [x] Asymmetric dwell (3 s down, 10 s up), cooldown 5 s
-- [x] One-tier-per-change, floor/ceiling no-ops
-- [x] `BudgetManager`: add/remove/find, HUD pacing with grid re-anchoring
-- [x] Tests: healthy, overloaded, spike, dead band, cooldown, recovery,
-      HUD rate, lifecycle, force, config defaults, config rejection
-- [x] Micro-benchmark printed by the test binary
+## M2 - Pawn surface (done)
 
-Remaining for M1.1 (only when a real trace exists):
-- [ ] Replay a recorded production ping/sync trace to calibrate thresholds
-- [ ] Optional: per-client-class starting tier (PC vs Android), never auto-detected
+- [x] `pawn/asbpp.inc`, 10 natives and 3 stocks
+- [x] `examples/asbpp.ini` with every key documented
+- [x] `examples/gamemode_example.pwn`
 
-## M2 — Pawn surface (done, pending compiler check)
+Open: compile the example with `pawncc` in CI.
 
-- [x] `pawn/asbpp.inc` — 10 natives + 3 stocks
-- [x] `examples/asbpp.ini` — every key documented
-- [x] `examples/gamemode_example.pwn` — 3-line integration
-- [ ] Compile the example with `pawncc 3.10.x` in CI (needs the compiler in the
-      image; planned with the sampctl container)
+## M3 - open.mp component
 
-## M3 — open.mp adapter
+Done:
 
-- [ ] Get a UID from <https://open.mp/uid> and replace `PROVIDE_UID(0x41534250)`
-- [ ] Verify `IPlayer::getPing()` (or equivalent) against SDK 1.6.x headers;
-      currently the Pawn-supplied ping is the fallback
-- [ ] Wire `PROVIDE_PAWN` + `SCRIPT_API` table and confirm every native resolves
-- [ ] Drop player state on disconnect (already coded; needs a live test)
-- [ ] `ASBPP_ReloadConfig` re-reads `asbpp.ini` without restart
-- [ ] Acceptance: component loads on a stock server, 2 clients on different
-      links end up on different tiers, no warnings under `-Wall`
+- [x] Compiles clean against open.mp-sdk 08cc69a, server 1.6.7.3218
+- [x] `ComponentEntryPoint` exported; `tests/load_component.cpp` loads the .so
+      and reads name/version/UID through the real SDK ABI
+- [x] `IPlayer::getPing()` used as the primary ping source
+- [x] State added on connect, removed on disconnect
+- [x] `ASBPP_ReloadConfig` re-reads `asbpp.ini`
 
-## M4 — SA-MP plugin adapter
+Open:
 
-- [ ] Build against the SA-MP plugin SDK (`amx/amx.h`, `plugincommon.h`)
-- [ ] Verify the `params[]`/return convention on a real 0.3.7 server
-- [ ] Remove state after 60 s without packets (client froze, never disconnected)
-- [ ] Acceptance: same tier behaviour as M3 with an identical client
-- [ ] Both binaries named `ASBPP.so`/`ASBPP.dll`, dropped into `plugins/`
+- [ ] Replace the placeholder UID (`0x4153425050500001`) with one from
+      <https://open.mp/uid>
+- [ ] Run on a real server and confirm all 10 natives resolve in the script
+- [ ] Two clients on different link profiles end up on different tiers
 
-## M5 — enforcement layer
+## M4 - SA-MP plugin
 
-- [ ] Reference integration with the Incognito streamer: per-object clamp
-- [ ] Reference HUD timer gate (`ASBPP_HUDDue`) in the example gamemode
-- [ ] Optional own per-player object streamer (only if radius clamping is not
-      enough) — this is where a native streamer would go
-- [ ] Acceptance: on a throttled client, object count and TextDraw writes per
-      second both drop measurably; on a healthy client nothing changes
+- [ ] Build against the SA-MP plugin SDK
+- [ ] Confirm the `params[]` and return-value convention on a real server
+- [ ] Drop state after 60 s without packets
+- [ ] Same tier behaviour as M3 for an identical client
+- [ ] Ship as `ASBPP.so` / `ASBPP.dll` in `plugins/`
 
-## M6 — validation
+## M5 - enforcement
 
-- [ ] 100 bot clients (`stress-test-bot-simulation`) split into 3 synthetic link
-      profiles (good / mobile / bad)
-- [ ] 60 min run: no flapping (≤1 tier change per player per 5 s by design),
-      no growth in memory, CPU delta < 2 % at 100 players
-- [ ] Log every change at `log_level=1`, aggregate into a histogram
-- [ ] Acceptance: bad-linkbots sit at LOW/MINIMAL, good-link bots at HIGH, and
-      the server tick time is flat
+- [ ] Reference per-object clamp for the Incognito streamer
+- [ ] HUD timer gate in the example gamemode
+- [ ] Measure: throttled client shows fewer objects and fewer TextDraw writes
+      per second; a healthy client is unchanged
+
+## M6 - validation
+
+- [ ] 100 bot clients in three link profiles (good, mobile, bad)
+- [ ] 60 min: no flapping, flat memory, CPU delta under 2 % at 100 players
+- [ ] Aggregate tier changes into a histogram at `log_level=1`
 
 ## Risks
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Stock 0.3.7 client does not report enough for `sync_hz` | Metric unusable on some builds | Fall back to ping+jitter only (weights normalise automatically) |
-| Scripts ignore the budget | No visible effect | Enforcement in M5 comes with a drop-in example, not just an API |
-| Tier changes feel like "lag spikes" to players | Perceived unfairness | Radius only, never speed/damage; 3 s/10 s dwell; admin `SetTier` |
-| Two adapters drift apart | Different behaviour per server | Core is shared; adapters contain no policy, only plumbing |
+| Some client builds report sync poorly | `sync_hz` unreliable | Weights normalise; ping and jitter still decide |
+| Scripts ignore the budget | No effect | M5 ships a working integration, not only an API |
+| Players read a tier drop as lag | Perceived unfairness | Only radius and refresh change; dwell and cooldown limit how often |
+| Adapters drift apart | Different behaviour per server | Policy lives only in the core |
 
-## Versioning
+## Versions
 
-- `0.1.x` — core + both adapters, no enforcement (API stable)
-- `0.2.x` — enforcement example + reload + stats natives
-- `1.0.0` — trace-calibrated defaults and 100-bot validation evidence
+- `0.1.x` - core, both adapters, no enforcement
+- `0.2.x` - enforcement example, stats, reload
+- `1.0.0` - calibrated defaults plus 100-bot evidence

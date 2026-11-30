@@ -10,8 +10,7 @@ constexpr double kEpsilon = 1e-9;
 
 double Clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
-// Smoothing factor for an exponential moving average over `dt` with time
-// constant `tau`. dt >= tau collapses to "take the new value".
+// Smoothing factor for an EWMA over dt with time constant tau.
 double Alpha(double dt, double tau) {
   if (tau <= kEpsilon) return 1.0;
   return 1.0 - std::exp(-dt / tau);
@@ -47,9 +46,8 @@ bool PlayerBudget::OnSample(const Sample& sample, double now_s) {
     has_history_ = true;
     if (sample.has_ping) ping_ = sample.ping_ms;
     sync_ = sample.sync_hz;
-    // First window establishes a baseline and must not trigger a change, but it
-    // must not eat into the change interval either: the dwell alone decides how
-    // fast the very first degrade can happen.
+    // Baseline only. It must not trigger a change, and it must not consume the
+    // change cooldown either.
     since_change_ = policy_.min_change_interval_s;
     return false;
   }

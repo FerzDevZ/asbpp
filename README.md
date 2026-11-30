@@ -1,61 +1,51 @@
-# ASBPP — Adaptive Streaming Budget Per Player
+# ASBPP
 
-Per-player streaming budget for **open.mp** and **legacy SA-MP 0.3.7** servers.
+Per-player streaming budget for open.mp and SA-MP 0.3.7 servers.
 
-Every player gets the same stock 0.3.7 client; the server decides how much to
-send each of them. A phone on a congested link is quietly moved to a smaller
-stream radius and a slower HUD refresh before it starts rubber-banding, and is
-moved back up once the link has been healthy for 10 seconds.
+Every player runs the same stock 0.3.7 client, so the server has to decide how
+much to send each one. ASBPP scores each connection from ping, jitter and the
+rate at which that client actually delivers sync packets, then picks one of four
+budgets: stream radius, object update rate, HUD refresh rate.
 
 ```
-ping + jitter + observed sync rate  ->  score  ->  tier 0..3
-                                                        |
-                        stream radius / object Hz / HUD Hz per player
+ping + jitter + sync rate  ->  score  ->  tier 0..3  ->  radius / object_hz / hud_hz
 ```
 
-No client modification. No launcher. No 0.3.DL. No custom TXD. Only stock RPCs.
-
-## Why
-
-SA-MP sends the same entity stream to a fibre PC and to a phone on 3G. The weak
-client drops packets, the server keeps sending, everybody lags. Global stream
-distance punishes the good clients; adding objects punishes the bad ones.
-Per-player budgets are the missing piece — and they can be enforced entirely
-server-side.
+No client patch, no launcher, no 0.3.DL, no custom TXD. Server-side only.
 
 ## Status
 
 | Part | State |
 | --- | --- |
-| Decision engine (score, hysteresis, tiers, HUD pacing) | **done, 140 tests green** |
-| Config parser + `asbpp.ini` | **done, tested** |
-| Pawn include (`pawn/asbpp.inc`) | **done**, compiler check pending (M2) |
-| open.mp component adapter | skeleton, needs SDK build + UID (M3) |
-| SA-MP plugin adapter | skeleton, needs SDK build (M4) |
-| In-game enforcement example | example gamemode present (M5) |
-| 100-bot load validation | planned (M6) |
+| Decision engine + config | built, 140 unit tests green |
+| Pawn include | complete, `pawncc` check pending |
+| open.mp component (`build/ASBPP.so`) | built against SDK 1.6.7, entry point load-tested |
+| SA-MP 0.3.7 plugin | code complete, SDK build pending (M4) |
+| In-server enforcement | example gamemode only (M5) |
+| 100-bot validation | not started (M6) |
 
-The core is real and tested; the adapters are the thin SDK layer and are marked
-as such in code. See `docs/PLAN.md` for the exact remaining checklist.
+## Install (open.mp)
 
-## Measured (this machine)
-
-```
-$ ./scripts/test.sh
-bench: 600k samples (1000 players x 600 s sim) in 20.7 ms, 0.03 us/sample
-140 checks, 0 failures
+```bash
+./scripts/build-openmp.sh          # writes build/ASBPP.so
+cp build/ASBPP.so /path/to/server/components/
+cp examples/asbpp.ini /path/to/server/
 ```
 
-30 ns per player-sample at 1 Hz means 1000 players cost ~0.03 ms per second of
-server time. The budget is not a CPU concern; the objects it removes are.
+The server log shows `[ASBPP] loaded, enabled=1, start_tier=normal`.
 
-## Quick start
+## Install (SA-MP 0.3.7)
 
-1. Drop `ASBPP.so` / `ASBPP.dll` into `plugins/` (or `components/` on open.mp).
-2. Drop `asbpp.ini` next to the server binary.
-3. `#include <asbpp>` and add one line:
+Build the plugin with the SA-MP plugin SDK, drop `ASBPP.so` in `plugins/` and add
+it to `server.cfg`. Not build-tested yet; see `docs/PLAN.md` M4.
+
+## Use
+
+One line in the gamemode feeds the sampler:
 
 ```pawn
+#include <asbpp>
+
 public OnPlayerUpdate(playerid)
 {
     ASBPP_OnSyncPacket(playerid, GetPlayerPing(playerid));
@@ -63,81 +53,56 @@ public OnPlayerUpdate(playerid)
 }
 ```
 
-4. Gate the HUD:
+Gate HUD writes:
 
 ```pawn
-public HudTick(playerid)
-{
-    if (!ASBPP_HUDDue(playerid)) return 0;
-    UpdateSpeedo(playerid);
-    return 1;
-}
+if (!ASBPP_HUDDue(playerid)) return 0;
+UpdateSpeedo(playerid);
 ```
 
-5. Clamp dynamic object distance:
+Clamp object distance:
 
 ```pawn
 CreateDynamicObject(model, x, y, z, 0.0, 0.0, 0.0, world, interior,
                     ASBPP_EffectiveDistance(playerid, 300.0));
 ```
 
-Full native list: `docs/API.md`.
+Full native list: `docs/API.md`. Working example: `examples/gamemode_example.pwn`.
 
-## Build
+## Tiers
 
-Core + tests, no dependencies:
+| Tier | Radius | Object Hz | HUD Hz | Client |
+| --- | --- | --- | --- | --- |
+| 0 | 60 m | 8 | 4 | phone, heavy loss |
+| 1 | 100 m | 12 | 6 | average mobile |
+| 2 | 150 m | 20 | 10 | default |
+| 3 | 250 m | 30 | 20 | PC, low ping |
+
+Score above 0.68 for 3 s drops one tier. Score below 0.35 for 10 s raises one
+tier. At most one change per 5 s. All thresholds and rates are in `asbpp.ini`.
+
+## Build and test
 
 ```bash
-./scripts/test.sh
+./scripts/test.sh                  # core + 140 tests, no dependencies
+./scripts/build-openmp.sh          # component, fetches SDK into .deps/
 ```
 
-Adapters (need the respective SDK):
+Measured: 600k samples (1000 players, 600 s simulated) in 21 ms, 0.03 us/sample.
 
-```bash
-cmake -B build -DASBPP_BUILD_OPENMP=ON -DASBPP_OPENMP_SDK=/path/to/omp/sdk
-cmake --build build
+## Documents
 
-cmake -B build -DASBPP_BUILD_SAMP=ON -DASBPP_SAMP_SDK=/path/to/samp/plugin-sdk
-cmake --build build
-```
+- `docs/DESIGN.md` - signals, score, state machine, limits, failure modes
+- `docs/API.md` - native reference
+- `docs/PLAN.md` - milestones and open work
+- Indonesian: `README.id.md`, `docs/*.id.md`
 
-## How a tier is chosen
+## Limits
 
-| Tier | Radius | Object Hz | HUD Hz |
-| --- | --- | --- | --- |
-| 0 MINIMAL | 60 m | 8 | 4 |
-| 1 LOW | 100 m | 12 | 6 |
-| 2 NORMAL | 150 m | 20 | 10 |
-| 3 HIGH | 250 m | 30 | 20 |
-
-- Score = weighted ping, jitter and sync deficit, with a fixed reference rate
-  (so lowering a tier cannot mask the overload that caused it).
-- Degrade after 3 s above 0.68, recover after 10 s below 0.35, at most one tier
-  per 5 s, one step at a time.
-- A single 900 ms spike cannot demote anyone (1.5 s smoothing).
-- Unknown/disconnected players report NORMAL — never a zeroed budget.
-
-Details and failure modes: `docs/DESIGN.md`.
-
-## Layout
-
-```
-include/asbpp/     public engine + config API (no SDK types)
-src/core/          scoring, hysteresis, HUD pacing, INI parsing
-tests/             deterministic unit tests + micro-benchmark
-pawn/asbpp.inc     script-facing API, identical on both stacks
-platforms/openmp/  component adapter
-platforms/samp/    legacy plugin adapter
-examples/          asbpp.ini + example gamemode integration
-docs/              DESIGN, PLAN, API, ADRs
-```
-
-## Non-goals
-
-Raising engine limits (2048 TextDraws / 256 per player are client-side),
-client-side anti-cheat, custom models or HUD art. Stock clients cannot be
-patched, so none of that is on the table.
+ASBPP cannot raise engine limits (2048 TextDraws global, 256 per player, 1000
+objects). Those are enforced by the client. It can only stop the server from
+spending them on players who cannot render them.
 
 ## License
 
-MIT — see `LICENSE`.
+MIT, see `LICENSE`.
