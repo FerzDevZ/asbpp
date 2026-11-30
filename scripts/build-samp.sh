@@ -35,7 +35,7 @@ echo "compiling $OUT/ASBPP.so (32-bit plugin)"
   src/core/engine.cpp src/core/config.cpp platforms/samp/plugin.cpp \
   -o "$OUT/ASBPP.so"
 
-file "$OUT/ASBPP.so" | grep -q "80386" || {
+file "$OUT/ASBPP.so" | grep -qE "80386|i386" || {
   echo "expected a 32-bit library, got: $(file -b "$OUT/ASBPP.so")"
   exit 1
 }

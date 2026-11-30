@@ -66,7 +66,7 @@ echo "compiling $OUT/ASBPP.so (${ARCH}-bit)"
   -o "$OUT/ASBPP.so"
 
 if [ "$ARCH" = "32" ]; then
-  file "$OUT/ASBPP.so" | grep -q "80386" || {
+  file "$OUT/ASBPP.so" | grep -qE "80386|i386" || {
     echo "expected a 32-bit library, got: $(file -b "$OUT/ASBPP.so")"
     exit 1
   }
